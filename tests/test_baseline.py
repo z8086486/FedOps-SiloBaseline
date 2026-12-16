@@ -125,9 +125,9 @@ class BaselineContractTest(unittest.TestCase):
 
     def test_release_manifest_contains_only_workspace_files(self):
         manifest = build_manifest()
-        self.assertEqual(manifest["baseline"]["release_version"], "0.19.0")
+        self.assertEqual(manifest["baseline"]["release_version"], "0.19.3")
         self.assertEqual(manifest["compatibility"]["agent_studio_task_schema"], 3)
-        self.assertEqual(manifest["compatibility"]["fedops_participation"], "==1.1.30.18")
+        self.assertEqual(manifest["compatibility"]["fedops_participation"], "==1.1.30.20")
         paths = {entry["path"] for entry in manifest["files"]}
         by_path = {entry["path"]: entry for entry in manifest["files"]}
         self.assertIn("federated_task/task_readiness/check.py", paths)
@@ -171,7 +171,11 @@ class BaselineContractTest(unittest.TestCase):
         self.assertIn('version = "2.8.0+cpu"', lockfile)
         self.assertIn('version = "0.23.0+cpu"', lockfile)
         self.assertIn('registry = "https://download.pytorch.org/whl/cpu"', lockfile)
-        self.assertNotIn('name = "nvidia-', lockfile)
+        self.assertIn('default-groups = ["fedops-cpu"]', pyproject)
+        for group, build in (("cuda", "cu128"), ("rocm", "rocm6.4"), ("xpu", "xpu")):
+            self.assertIn(f'group = "fedops-{group}"', pyproject)
+            self.assertIn(f'version = "2.8.0+{build}"', lockfile)
+            self.assertIn(f'version = "0.23.0+{build}"', lockfile)
 
     def test_v15_runtime_remains_compatible_with_python_310(self):
         progress = (BASELINE / "federated_task/runtime/progress.py").read_text(encoding="utf-8")
@@ -217,9 +221,23 @@ class BaselineContractTest(unittest.TestCase):
     def test_v16_participation_keeps_task_id_server_discovery(self):
         source = (BASELINE / "federated_task/main.py").read_text(encoding="utf-8")
         self.assertIn('"FEDOPS_SERVER_MANAGER_URL": manager_url.rstrip("/")', source)
-        self.assertNotIn("FEDOPS_AGGREGATION_SERVER", source)
+        # Read a supplied endpoint, never inject a hard-coded server address.
+        self.assertNotIn('"FEDOPS_AGGREGATION_SERVER":', source)
         self.assertNotIn("FEDOPS_SERVER_HOST", source)
         self.assertNotIn('add_argument("--aggregation-server")', source)
+
+    def test_participation_requires_explicit_destination_before_launch(self):
+        from unittest.mock import patch
+        from federated_task.main import _run_participation
+        config = dict(task_id="test", runtime_key="test", data_root="/tmp/data",
+                      server_manager_url="https://manager.example", manager_port=1111, client_port=1112)
+        for server in ("", "  "):
+            env = {"FEDOPS_CLIENT_PERFORMANCE_URL": "https://metrics.example",
+                   "FEDOPS_AGGREGATION_SERVER": server}
+            with patch.dict("os.environ", env, clear=True), patch("subprocess.Popen") as popen:
+                with self.assertRaisesRegex(ValueError, "FEDOPS_AGGREGATION_HOST"):
+                    _run_participation(config)
+                popen.assert_not_called()
 
     def test_authoring_boundaries_are_visible_in_workspace_files(self):
         readme = (BASELINE / "README.md").read_text(encoding="utf-8")

@@ -58,7 +58,8 @@ federated-task-baseline/.venv/bin/python tools/build_release.py
 
 ## Release policy
 
-- Current release: `federated-task-baseline@0.19.0`
+- Current release: `federated-task-baseline@0.19.3`
+- Studio selects one locked Linux accelerator group (CUDA, ROCm, XPU) or CPU. Native Apple Silicon uses MPS when available. The Task runtime remains pinned to PyPI fedops 1.1.30.20; the host launcher is independently versioned.
 - Existing releases remain available through Git history and existing Web/S3 tasks.
 - A release is immutable. Changes require a new version.
 - Raw datasets, `.venv`, local artifacts, credentials, and readiness run details are

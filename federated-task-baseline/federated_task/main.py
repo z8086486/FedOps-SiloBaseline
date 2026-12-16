@@ -81,6 +81,10 @@ def _run_participation(run_config: Mapping[str, Any]) -> None:
     process_env.update({
         key: str(value) for key, value in optional_environment.items() if value
     })
+    # PyPI fedops retains legacy main-server defaults. Never fall back silently.
+    _required(process_env.get("FEDOPS_CLIENT_PERFORMANCE_URL"), "FEDOPS_CLIENT_PERFORMANCE_URL")
+    if not (process_env.get("FEDOPS_AGGREGATION_SERVER") or "").strip():
+        _required(process_env.get("FEDOPS_AGGREGATION_HOST"), "FEDOPS_AGGREGATION_HOST")
     manager = subprocess.Popen(
         [sys.executable, "-m", "federated_task.federated_learning.client_manager_main"],
         env=process_env,
