@@ -27,6 +27,26 @@ MODEL_PATH = MODEL_RELEASE_DIR / "model.safetensors"
 MODEL_MANIFEST_PATH = MODEL_RELEASE_DIR / "manifest.json"
 
 
+def training_device() -> torch.device:
+    """Probe execution, not just device names. ROCm uses PyTorch's cuda API."""
+    import sys
+    for kind in ("cuda", "mps", "xpu"):
+        backend = getattr(torch.backends if kind == "mps" else torch, kind, None)
+        try:
+            if backend is None or not backend.is_available():
+                continue
+            probe = torch.ones(1, device=kind, requires_grad=True)
+            probe.square().sum().backward()
+            if probe.grad.item() == 2:
+                label = "rocm" if kind == "cuda" and torch.version.hip else kind
+                print(f"[fedops-task] Training device: {label}", file=sys.stderr, flush=True)
+                return torch.device(kind)
+        except (RuntimeError, AssertionError, OSError) as error:
+            print(f"[fedops-task] {kind} unavailable: {error}", file=sys.stderr)
+    print("[fedops-task] Training device: cpu", file=sys.stderr, flush=True)
+    return torch.device("cpu")
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -103,7 +123,7 @@ def export_initial_model(
         )
     emit_progress("loading-data", 1.0, "Local dataset is ready")
     model = build_model(config["model"])
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = training_device()
     epochs = int(config["num_epochs"])
     tracked_train_loader = ProgressLoader(
         train_loader,
@@ -208,7 +228,7 @@ def train_torch():
             if hp and hp.get("learning_rate") is not None
             else float(cfg.learning_rate)
         )
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = training_device()
         train_model(
             model,
             train_loader,
@@ -225,7 +245,7 @@ def test_torch(max_batches: int | None = None):
     """Return the callback shape required by the FedOps client and server."""
     def callback(model, test_loader, cfg):
         del cfg
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = training_device()
         return normalize_evaluation(
             evaluate_model(
                 model,
